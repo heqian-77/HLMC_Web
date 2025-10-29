@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Willingness to HLMC</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <!-- 简洁样式 -->
+  <style>
+    :root{--brand:#2563eb;}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,Apple Color Emoji,Segoe UI Emoji; margin:0;background:#f7f7fb;color:#111}
+    .wrap{max-width:860px;margin:40px auto;padding:0 16px}
+    .card{background:#fff;border-radius:16px;box-shadow:0 6px 24px rgba(16,24,40,.06);padding:28px}
+    h1{font-size:28px;margin:0 0 8px}
+    .sub{color:#667085;margin:0 0 18px}
+    .progress{height:10px;background:#eef2ff;border-radius:999px;overflow:hidden;margin:16px 0 12px}
+    .bar{height:100%;background:var(--brand);width:0%;transition:width .3s}
+    .qno{font-weight:600;text-align:center;margin:6px 0 16px}
+    .qtext{font-size:20px;line-height:1.4;margin:18px 0 10px}
+    .choices{display:flex;gap:18px;align-items:center;margin:8px 0 14px}
+    .choices label{display:flex;gap:8px;align-items:center;padding:10px 14px;border:1px solid #e5e7eb;border-radius:12px;cursor:pointer}
+    input[type="radio"]{width:18px;height:18px}
+    .row{display:flex;gap:12px;margin-top:12px}
+    .row .btn{flex:1}
+    .btn{user-select:none; text-align:center;padding:12px 16px;border-radius:12px;border:none;cursor:pointer;font-weight:600}
+    .ghost{background:#fff;border:1px solid #e5e7eb}
+    .primary{background:var(--brand);color:#fff}
+    .warn{background:#fee4e2;color:#b42318}
+    .muted{color:#667085;font-size:14px}
+    .center{display:flex;justify-content:center;align-items:center}
+    .result{margin-top:16px;padding:14px 16px;background:#ecfdf3;color:#027a48;border:1px solid #a6f4c5;border-radius:12px;font-weight:700}
+    .meter{height:12px;background:#f2f4f7;border-radius:999px;overflow:hidden;margin-top:8px}
+    .meter>div{height:100%;background:#12b76a;width:0%}
+    .hint{font-size:12px;color:#98a2b3;margin-top:6px}
+    .foot{margin-top:12px}
+    .small{font-size:12px;color:#98a2b3}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Willingness to HLMC</h1>
+      <p class="sub">Answer each question (Yes / No). Click <b>Next</b> to continue; press <b>Calculate Probability</b> on the last question.</p>
+
+      <div class="progress"><div id="bar" class="bar"></div></div>
+      <div id="qno" class="qno"></div>
+      <div id="qtext" class="qtext"></div>
+      <div class="choices">
+        <label><input type="radio" name="opt" value="1"> Yes</label>
+        <label><input type="radio" name="opt" value="0"> No</label>
+        <span class="muted" id="unselected" style="display:none">— Select —</span>
+      </div>
+      <div class="row">
+        <button id="prev" class="btn ghost">⬅️ Previous</button>
+        <button id="next" class="btn primary">Next ➡️</button>
+        <button id="reset" class="btn ghost">🔄 Restart</button>
+      </div>
+
+      <div id="warn" class="btn warn" style="display:none;margin-top:12px">Please select Yes or No before continuing.</div>
+
+      <div id="res" class="result" style="display:none">Predicted probability of attending the clinic: <span id="prob">0.000</span></div>
+      <div id="meter" class="meter" style="display:none"><div></div></div>
+      <div id="coefHint" class="hint">Using embedded coefficients. Update them in <code>COEF</code> if needed.</div>
+
+      <div class="foot small">
+        <p>Model: Logistic regression using Top-20 (LASSO selected) binary features (Yes=1/No=0). Probability = sigmoid(β₀ + Σ βᵢ·xᵢ).</p>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ------------------ 1) 题目顺序（与你的 Top20 一致） ------------------ */
+const ORDER = [
+  "C2_HLMC_heard_1.0",
+  "C1_HLM_heard_4.0",
+  "B19_SupportHSLS_4.0",
+  "B19_SupportHSLS_5.0",
+  "B18_SupportHS_5.0",
+  "C5_HLMC_whyinterest_Toimprovemyhealthandwellbeing",
+  "C5_HLMC_whyinterest_Toaddressaspecificmedicalconcern",
+  "C6_HLMC_intervention_Dietaryadvice",
+  "C6_HLMC_intervention_Supplements",
+  "C6_HLMC_intervention_Mentalhealthinterventions",
+  "C8_HLMC_drug_4.0",
+  "C7_HLMC_supplements_5.0",
+  "C4_HLMC_barrier_Ithinkthecostwouldbetoohigh",
+  "C4_HLMC_barrier_Iworrythatthewaitinglistwouldbetoolong",
+  "C4_HLMC_barrier_Idon'tseethemasahighpriority",
+  "C4_HLMC_barrier_Idon'thaveenoughinformationaboutthem",
+  "D5_Health_pay_1.0",
+  "C15_Patience_5.0",
+  "D9_Aspirations_5_3.0",
+];
+
+/* ------------------ 2) 英文问题 ------------------ */
+const QUESTION = {
+  "C2_HLMC_heard_1.0": "Have you heard of HLMC (Healthy Longevity Medicine Clinic)?",
+  "C1_HLM_heard_4.0": "Do you believe Healthy Longevity Medicine is very effective?",
+  "B19_SupportHSLS_4.0": "Are you likely to support extending both healthspan and lifespan?",
+  "B19_SupportHSLS_5.0": "Do you definitely support extending both healthspan and lifespan?",
+  "B18_SupportHS_5.0": "Do you support interventions that extend healthspan but not lifespan?",
+  "C5_HLMC_whyinterest_Toimprovemyhealthandwellbeing": "Is this a reason for your HLMC interest: to improve your health and wellbeing?",
+  "C5_HLMC_whyinterest_Toaddressaspecificmedicalconcern": "Is this a reason for your HLMC interest: to address a specific medical concern?",
+  "C6_HLMC_intervention_Dietaryadvice": "Would you want HLMC to provide dietary advice?",
+  "C6_HLMC_intervention_Supplements": "Would you want HLMC to provide supplement-based interventions?",
+  "C6_HLMC_intervention_Mentalhealthinterventions": "Would you want HLMC to provide mental-health interventions?",
+  "C8_HLMC_drug_4.0": "Are you somewhat comfortable with taking prescription medication as an HLMC intervention?",
+  "C7_HLMC_supplements_5.0": "Are you extremely comfortable with taking supplements as an HLMC intervention?",
+  "C4_HLMC_barrier_Ithinkthecostwouldbetoohigh": "Is this a barrier for you: the cost would be too high?",
+  "C4_HLMC_barrier_Iworrythatthewaitinglistwouldbetoolong": "Is this a barrier for you: worrying that the waiting list would be too long?",
+  "C4_HLMC_barrier_Idon'tseethemasahighpriority": "Is this a barrier for you: you do not see HLMC as a high priority?",
+  "C4_HLMC_barrier_Idon'thaveenoughinformationaboutthem": "Is this a barrier for you: not having enough information about them?",
+  "D5_Health_pay_1.0": "Do you pay out-of-pocket for health services?",
+  "C15_Patience_5.0": "Are you definitely willing to give up short-term benefits for greater future gains?",
+  "D9_Aspirations_5_3.0": "Do you strongly agree with the aspiration to keep yourself healthy and well?",
+};
+
+/* ------------------ 3) ★★★ 系数区：把数字替换成你的真值 ★★★
+   - intercept: 截距 β0
+   - 其余键名必须与 ORDER/特征名一致；值是对应的 βi
+----------------------------------------------------------------- */
+const COEF = {
+  intercept: 0.0,  // ←← 替换为你的截距，比如 -0.87321
+  "C2_HLMC_heard_1.0": 0.0,
+  "C1_HLM_heard_4.0": 0.0,
+  "B19_SupportHSLS_4.0": 0.0,
+  "B19_SupportHSLS_5.0": 0.0,
+  "B18_SupportHS_5.0": 0.0,
+  "C5_HLMC_whyinterest_Toimprovemyhealthandwellbeing": 0.0,
+  "C5_HLMC_whyinterest_Toaddressaspecificmedicalconcern": 0.0,
+  "C6_HLMC_intervention_Dietaryadvice": 0.0,
+  "C6_HLMC_intervention_Supplements": 0.0,
+  "C6_HLMC_intervention_Mentalhealthinterventions": 0.0,
+  "C8_HLMC_drug_4.0": 0.0,
+  "C7_HLMC_supplements_5.0": 0.0,
+  "C4_HLMC_barrier_Ithinkthecostwouldbetoohigh": 0.0,
+  "C4_HLMC_barrier_Iworrythatthewaitinglistwouldbetoolong": 0.0,
+  "C4_HLMC_barrier_Idon'tseethemasahighpriority": 0.0,
+  "C4_HLMC_barrier_Idon'thaveenoughinformationaboutthem": 0.0,
+  "D5_Health_pay_1.0": 0.0,
+  "C15_Patience_5.0": 0.0,
+  "D9_Aspirations_5_3.0": 0.0,
+};
+
+/* ------------------ 4) 逻辑 & 交互 ------------------ */
+const sigmoid = z => 1 / (1 + Math.exp(-z));
+let idx = 0;
+const ans = Object.fromEntries(ORDER.map(f => [f, null])); // null / 0 / 1
+
+const $ = sel => document.querySelector(sel);
+const $all = sel => document.querySelectorAll(sel);
+const render = () => {
+  // 题目
+  $("#qno").textContent = `Question ${idx+1} / ${ORDER.length}`;
+  const f = ORDER[idx];
+  $("#qtext").textContent = QUESTION[f] || f;
+
+  // 单选恢复
+  const v = ans[f];
+  $all('input[name="opt"]').forEach(r => r.checked = (v !== null && Number(r.value) === v));
+  $("#unselected").style.display = (v === null) ? "inline-block" : "none";
+
+  // 进度
+  $("#bar").style.width = `${((idx+1)/ORDER.length)*100}%`;
+
+  // 按钮文案
+  $("#next").textContent = (idx === ORDER.length-1) ? "Calculate Probability ✅" : "Next ➡️";
+
+  // 结果隐藏
+  $("#warn").style.display = "none";
+  $("#res").style.display = "none";
+  $("#meter").style.display = "none";
+};
+render();
+
+$all('input[name="opt"]').forEach(r=>{
+  r.addEventListener('change', e=>{
+    const f = ORDER[idx];
+    ans[f] = Number(e.target.value);
+    $("#unselected").style.display = "none";
+  });
+});
+
+$("#prev").addEventListener('click', ()=>{
+  if (idx>0){ idx--; render(); }
+});
+
+$("#reset").addEventListener('click', ()=>{
+  for (const k of ORDER) ans[k] = null;
+  idx = 0; render();
+});
+
+function calcProb(){
+  // 检查是否都回答了
+  for (const f of ORDER){
+    if (ans[f] === null){
+      $("#warn").style.display = "inline-block";
+      return;
+    }
+  }
+  // 线性部分：β0 + Σ βi·xi
+  let z = Number(COEF.intercept || 0);
+  for (const f of ORDER){
+    z += (Number(COEF[f]||0) * Number(ans[f]||0));
+  }
+  const p = sigmoid(z);
+  $("#prob").textContent = p.toFixed(3);
+  $("#res").style.display = "block";
+  const w = Math.round(p*100);
+  $("#meter").style.display = "block";
+  $("#meter>div").style.width = w + "%";
+}
+
+$("#next").addEventListener('click', ()=>{
+  if (idx < ORDER.length-1){
+    if (ans[ORDER[idx]] === null){ $("#warn").style.display="inline-block"; return; }
+    idx++; render();
+  }else{
+    if (ans[ORDER[idx]] === null){ $("#warn").style.display="inline-block"; return; }
+    calcProb();
+  }
+});
+</script>
+</body>
+</html>
